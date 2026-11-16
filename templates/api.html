@@ -1,19 +1,62 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Dashboard - CampusConnect</title>
+    <title>Weather Dashboard - CampusConnect</title>
     <link rel="stylesheet" href="/static/style.css">
 </head>
+
 <body>
     <header>
-        <h1>Student Dashboard</h1>
+        <h1>CampusConnect Weather Dashboard</h1>
     </header>
+
     <main>
-        <p>Welcome back! Here’s what’s happening:</p>
+        <p>
+            Welcome back! Here is the upcoming
+            weather forecast for Brownwood, Texas.
+        </p>
+
+        <h2>7-Day Weather Forecast</h2>
+
+        <table border="1" cellpadding="10">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>High Temperature</th>
+                    <th>Low Temperature</th>
+                    <th>Chance of Rain</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for forecast in api_data %}
+                <tr>
+                    <td>{{ forecast[0] }}</td>
+                    <td>{{ forecast[1] }} °F</td>
+                    <td>{{ forecast[2] }} °F</td>
+                    <td>{{ forecast[3] }}%</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="4">
+                        No weather forecasts available.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <h3>CampusConnect</h3>
+
         <ul>
-            <li>More features coming soon...</li>
-            <li><a href="/events">View Events</a></li>
+            <li>
+                <a href="/events">View Campus Events</a>
+            </li>
+            <li>
+                <a href="/">Back to Home</a>
+            </li>
         </ul>
     </main>
 </body>
