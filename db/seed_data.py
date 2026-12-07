@@ -57,6 +57,40 @@ c.execute("INSERT INTO events (title, location, date) VALUES (?, ?, ?)", ("Hacka
 c.execute("INSERT INTO events (title, location, date) VALUES (?, ?, ?)", ("Art Exhibition", "Gallery", "2025-04-10"))
 c.execute("SELECT title, location, date FROM events")
 
+# Create sample external campus events
+c.executemany("""
+    INSERT INTO external_events
+    (title, date, location, description)
+    VALUES (?, ?, ?, ?)
+""", [
+    ("Sample Chapel Service", "2026-12-07",
+     "University Chapel",
+     "Example weekly chapel service for students."),
+
+    ("Sample Student Meeting", "2026-12-08",
+     "Student Center",
+     "Example student organization meeting."),
+
+    ("Sample Study Session", "2026-12-09",
+     "University Library",
+     "Example group study session for students.")
+])
+
+# Create sample weather forecast data
+c.executemany("""
+    INSERT INTO api_data
+    (forecast_date, temperature_max,
+     temperature_min, precipitation_probability)
+    VALUES (?, ?, ?, ?)
+""", [
+    ("2026-12-07", 65, 42, 10),
+    ("2026-12-08", 68, 45, 5),
+    ("2026-12-09", 62, 40, 20),
+    ("2026-12-10", 59, 38, 30),
+    ("2026-12-11", 64, 41, 10),
+    ("2026-12-12", 67, 44, 5),
+    ("2026-12-13", 66, 43, 15)
+])
 
 conn.commit()
 conn.close()

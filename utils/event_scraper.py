@@ -2,69 +2,163 @@
 import requests
 from bs4 import BeautifulSoup
 import sqlite3
+import re
 from datetime import datetime
+from selenium import webdriver
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.common.exceptions import WebDriverException
 
 
 class CampusEventScraper:
     # Howard Payne University event calendar
-    URL = (
-        "https://events.dudesolutions.com/hputx/location/"
-        "36b724dd-0052-4fa5-a711-83bb3808c1a9/"
-    )
+    URL = "https://events.dudesolutions.com/hputx/"
 
     def __init__(self, db_path="db/campusconnect.db"):
         self.db_path = db_path
 
     def scrape_events(self):
-        # Download the campus events webpage
-        response = requests.get(
-            self.URL,
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=20
-        )
-        response.raise_for_status()
+        # Configure Chrome to run in the background
+        options = Options()
+        options.add_argument("--headless=new")
+        options.add_argument("--disable-gpu")
+        options.add_argument("--window-size=1920,1080")
 
-        # Read the HTML
-        soup = BeautifulSoup(response.text, "html.parser")
+        driver = webdriver.Chrome(options=options)
         events = []
 
-        # Look for event titles on the calendar
-        for heading in soup.find_all("h3"):
-            link = heading.find("a")
-            date_heading = heading.find_previous("h4")
+        try:
+            # Load the university calendar
+            driver.get(self.URL)
 
-            if link is None or date_heading is None:
-                continue
+            # Wait for JavaScript to load the events
+            WebDriverWait(driver, 20).until(
+                lambda d: d.find_elements(
+                    By.CSS_SELECTOR, "a[href*='/event/']"
+                )
+            )
 
-            title = link.get_text(" ", strip=True)
-            date_text = date_heading.get_text(" ", strip=True)
+            soup = BeautifulSoup(
+                driver.page_source, "html.parser"
+            )
 
-            try:
-                event_date = datetime.strptime(
-                    date_text, "%A, %B %d, %Y"
-                ).strftime("%Y-%m-%d")
-            except ValueError:
-                continue
+            event_links = {}
 
-            if not title:
-                continue
+            # Collect event titles and links
+            for link in soup.select("a[href*='/event/']"):
+                title = link.get_text(" ", strip=True)
+                url = link.get("href")
 
-            # Get the description when available
-            description = ""
-            paragraph = heading.find_next("p")
+                if title and url:
+                    from urllib.parse import urljoin
+                    url = urljoin(self.URL, url)
+                    event_links[url] = title
 
-            if paragraph is not None:
-                description = paragraph.get_text(" ", strip=True)
+            # Limit the number of events per refresh
+            for url, title in list(event_links.items())[:10]:
+                try:
+                    driver.get(url)
 
-            if not description:
-                description = "Howard Payne University campus event"
+                    date_pattern = (
+                        r"(?:Monday|Tuesday|Wednesday|Thursday|"
+                        r"Friday|Saturday|Sunday),\s+"
+                        r"[A-Za-z]+\s+\d{1,2},\s+\d{4}"
+                    )
 
-            events.append({
-                "title": title,
-                "date": event_date,
-                "location": "Howard Payne University",
-                "description": description
-            })
+                    # Wait for the event details to load
+                    WebDriverWait(driver, 15).until(
+                        lambda d: re.search(
+                            date_pattern,
+                            d.find_element(By.TAG_NAME, "body").text
+                        )
+                    )
+
+                    page = BeautifulSoup(
+                        driver.page_source, "html.parser"
+                    )
+
+                    # Remove unnecessary page elements
+                    for element in page.select(
+                        "script, style, nav, select"
+                    ):
+                        element.decompose()
+
+                    parts = [
+                        text.strip()
+                        for text in page.stripped_strings
+                        if text.strip()
+                    ]
+
+                    # Default values when details are unavailable
+                    event_date = None
+                    location = "Location not listed"
+                    description = "Description not listed"
+                    date_index = None
+
+                    # Find the event date
+                    for index, text in enumerate(parts):
+                        match = re.search(date_pattern, text)
+
+                        if match:
+                            event_date = datetime.strptime(
+                                match.group(),
+                                "%A, %B %d, %Y"
+                            ).strftime("%Y-%m-%d")
+
+                            date_index = index
+                            break
+
+                    if event_date is None:
+                        continue
+
+                    # Examine information following the date
+                    details = parts[date_index + 1:]
+
+                    # Stop before sharing and footer information
+                    for index, text in enumerate(details):
+                        if text in (
+                            "Add to Favorites",
+                            "Share This Event",
+                            "All Rights Reserved"
+                        ):
+                            details = details[:index]
+                            break
+
+                    # Extract the campus location
+                    for text in details:
+                        if text.startswith("Main Campus"):
+                            location = text
+                            break
+
+                    # Extract a meaningful event description
+                    for text in reversed(details):
+                        if (
+                            len(text) > 45
+                            and len(text.split()) >= 8
+                            and not text.startswith("Main Campus")
+                            and not text.startswith("Please enable")
+                            and "@" not in text
+                        ):
+                            description = text
+                            break
+
+                    events.append({
+                        "title": title,
+                        "date": event_date,
+                        "location": location,
+                        "description": description
+                    })
+
+                except (WebDriverException, ValueError) as error:
+                    print("Unable to read event:", title, error)
+                    continue
+
+        except WebDriverException as error:
+            print("Event scraper error:", error)
+
+        finally:
+            driver.quit()
 
         return events
 
@@ -74,34 +168,63 @@ class CampusEventScraper:
         cursor = conn.cursor()
         saved = 0
 
-        for event in events:
-            # Avoid saving the same event twice
-            cursor.execute(
-                """
-                SELECT id FROM external_events
-                WHERE title = ? AND date = ?
-                """,
-                (event["title"], event["date"])
-            )
-
-            if cursor.fetchone() is None:
+        try:
+            for event in events:
+                # Prevent duplicate events
                 cursor.execute(
                     """
-                    INSERT INTO external_events
-                    (title, date, location, description)
-                    VALUES (?, ?, ?, ?)
+                    SELECT id FROM external_events
+                    WHERE title = ? AND date = ?
                     """,
-                    (
-                        event["title"],
-                        event["date"],
-                        event["location"],
-                        event["description"]
-                    )
+                    (event["title"], event["date"])
                 )
-                saved += 1
 
-        conn.commit()
-        conn.close()
+                existing = cursor.fetchone()
+
+                if existing is None:
+                    cursor.execute(
+                        """
+                        INSERT INTO external_events
+                        (title, date, location, description)
+                        VALUES (?, ?, ?, ?)
+                        """,
+                        (
+                            event["title"],
+                            event["date"],
+                            event["location"],
+                            event["description"]
+                        )
+                    )
+
+                    saved += 1
+
+                else:
+                    # Improve information for existing events
+                    cursor.execute(
+                        """
+                        UPDATE external_events
+                        SET location = CASE
+                            WHEN ? != 'Location not listed'
+                            THEN ? ELSE location END,
+                            description = CASE
+                            WHEN ? != 'Description not listed'
+                            THEN ? ELSE description END
+                        WHERE id = ?
+                        """,
+                        (
+                            event["location"],
+                            event["location"],
+                            event["description"],
+                            event["description"],
+                            existing[0]
+                        )
+                    )
+
+            conn.commit()
+
+        finally:
+            conn.close()
+
         return saved
 
 
@@ -113,10 +236,18 @@ if __name__ == "__main__":
         print("Events found:", len(events))
 
         for event in events:
-            print(event["date"], "-", event["title"])
+            print("------------------------------")
+            print("Title:", event["title"])
+            print("Date:", event["date"])
+            print("Location:", event["location"])
+            print("Description:", event["description"])
 
         saved = scraper.save_events(events)
         print("New events saved:", saved)
 
-    except (requests.RequestException, sqlite3.Error) as error:
+    except (
+        requests.RequestException,
+        sqlite3.Error,
+        WebDriverException
+    ) as error:
         print("Error:", error)
