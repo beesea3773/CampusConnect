@@ -1,3 +1,4 @@
+"""Collects and stores university campus events for CampusConnect."""
 
 import requests
 from bs4 import BeautifulSoup
@@ -12,13 +13,56 @@ from selenium.common.exceptions import WebDriverException
 
 
 class CampusEventScraper:
+    """Collects events from Howard Payne University's calendar.
+
+    This class uses Selenium and BeautifulSoup to retrieve
+    campus events, including their titles, dates, locations,
+    and descriptions. It then stores the information in
+    the CampusConnect SQLite database.
+
+    Attributes:
+        URL (str): The university event calendar URL.
+        db_path (str): The path to the SQLite database.
+
+    Methods:
+        scrape_events(): Retrieves campus event information.
+        save_events(events): Saves new events and updates
+            existing events in the database.
+    """
+
     # Howard Payne University event calendar
     URL = "https://events.dudesolutions.com/hputx/"
 
     def __init__(self, db_path="db/campusconnect.db"):
+        """Initializes the campus event scraper.
+
+        Parameters:
+            db_path (str): The path to the SQLite database.
+                Defaults to db/campusconnect.db.
+        """
+
         self.db_path = db_path
+        """Path to the CampusConnect SQLite database."""
 
     def scrape_events(self):
+        """Retrieves events from the university calendar.
+
+        Uses Selenium to load the calendar and its event
+        pages. BeautifulSoup extracts the title, date,
+        location, and description of each event.
+
+        Processes up to ten event links per refresh.
+        Missing locations and descriptions are replaced
+        with default messages.
+
+        Parameters:
+            None.
+
+        Returns:
+            list: A list of dictionaries containing campus
+            event titles, dates, locations, and descriptions.
+        """
+
         # Configure Chrome to run in the background
         options = Options()
         options.add_argument("--headless=new")
@@ -163,6 +207,29 @@ class CampusEventScraper:
         return events
 
     def save_events(self, events):
+        """Saves campus events to the SQLite database.
+
+        Checks whether an event already exists by comparing
+        its title and date. New events are inserted into
+        the external_events table.
+
+        Existing events are updated when better location
+        or description information becomes available.
+        This prevents duplicate events from being saved.
+
+        Parameters:
+            events (list): A list of dictionaries containing
+                event titles, dates, locations, and
+                descriptions.
+
+        Returns:
+            int: The number of newly inserted events.
+                Updated events are not included in this count.
+
+        Raises:
+            sqlite3.Error: If a database operation fails.
+        """
+
         # Connect to the SQLite database
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()

@@ -1,18 +1,64 @@
+"""Retrieves and stores weather forecasts for CampusConnect."""
 
 import requests
 import sqlite3
 from pathlib import Path
 
+
 class APIClient:
+    """Retrieves weather forecasts for Brownwood, Texas.
+
+    This class connects to the Open-Meteo weather API,
+    organizes the forecast data, and saves it to the
+    CampusConnect SQLite database.
+
+    Attributes:
+        API_URL (str): The URL of the Open-Meteo weather API.
+        db_path (Path): The location of the SQLite database.
+
+    Methods:
+        fetch_weather(): Retrieves the seven-day weather forecast.
+        save_weather(forecasts): Saves forecasts to the database.
+    """
+
     # Open-Meteo provides free weather forecasts
     API_URL = "https://api.open-meteo.com/v1/forecast"
 
     def __init__(self):
+        """Initializes the API client.
+
+        Finds the CampusConnect project folder and sets
+        the path to the SQLite database.
+
+        Parameters:
+            None.
+        """
+
         # Find the database inside the CampusConnect folder
         project_folder = Path(__file__).resolve().parent.parent
         self.db_path = project_folder / "db" / "campusconnect.db"
+        """Path to the CampusConnect SQLite database."""
 
     def fetch_weather(self):
+        """Retrieves a seven-day weather forecast.
+
+        Connects to the Open-Meteo API using the coordinates
+        for Brownwood, Texas. The weather information includes
+        daily high temperatures, low temperatures, and
+        chances of rain.
+
+        Parameters:
+            None.
+
+        Returns:
+            list: A list of dictionaries containing daily
+            weather forecasts.
+
+        Raises:
+            requests.RequestException: If the API request fails.
+            KeyError: If expected weather data is missing.
+        """
+
         # Brownwood, Texas coordinates
         params = {
             "latitude": 31.7093,
@@ -57,6 +103,24 @@ class APIClient:
         return forecasts
 
     def save_weather(self, forecasts):
+        """Saves weather forecasts to the SQLite database.
+
+        Removes outdated weather forecasts and replaces them
+        with the latest forecast information. If a database
+        error occurs during the update, the changes are reversed.
+
+        Parameters:
+            forecasts (list): A list of dictionaries containing
+                forecast dates, high temperatures, low
+                temperatures, and chances of rain.
+
+        Returns:
+            int: The number of weather forecasts saved.
+
+        Raises:
+            sqlite3.Error: If a database operation fails.
+        """
+
         # Connect to the SQLite database
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
@@ -92,6 +156,7 @@ class APIClient:
             conn.close()
 
         return len(forecasts)
+
 
 # Test the API client
 if __name__ == "__main__":
